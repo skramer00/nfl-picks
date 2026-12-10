@@ -146,6 +146,7 @@ export default function AppHeader() {
           >
             <nav className="flex flex-col gap-1 lg:flex-row lg:flex-wrap lg:items-center" aria-label="Primary">
               <NavLink href="/week" label="Picks" active={Boolean(activePicksSection)} onSelect={() => setMenuOpen(false)} />
+              <NavLink href="/perfect-season" label="Perfect Season" active={pathname === "/perfect-season"} current={pathname === "/perfect-season"} onSelect={() => setMenuOpen(false)} />
               <NavLink href="/draft-duel" label="Draft Duel" active={pathname === "/draft-duel"} current={pathname === "/draft-duel"} onSelect={() => setMenuOpen(false)} />
               <NavLink href="/roster-rescue" label="Roster Rescue" active={pathname === "/roster-rescue"} current={pathname === "/roster-rescue"} onSelect={() => setMenuOpen(false)} />
               <NavLink href="/two-minute-drill" label="Two-Minute Drill" active={pathname === "/two-minute-drill"} current={pathname === "/two-minute-drill"} onSelect={() => setMenuOpen(false)} />
