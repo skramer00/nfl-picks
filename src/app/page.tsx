@@ -54,6 +54,7 @@ export default function Home() {
 }
 
 const games = [
+  { href: "/perfect-season", title: "Perfect Season", description: "Spin NFL franchises, draft your team, and see if you can go 17–0." },
   { href: "/draft-duel", title: "Draft Duel", description: "Draft a fantasy lineup from 32 franchises and take on the computer. Every card shows its scoring average." },
   { href: "/roster-rescue", title: "Roster Rescue", description: "Make up to three swaps to improve a fantasy lineup, then see how close you came to the best possible roster." },
   { href: "/two-minute-drill", title: "Two-Minute Drill", description: "Call plays and manage timeouts to drive 65 yards for a touchdown. The play options show the yardage, time, and risk." },
