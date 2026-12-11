@@ -100,8 +100,13 @@ export function teamRating(format: Format, picks: Picks) {
   return { offense, defense, coach, overall: offense * 0.52 + defense * 0.38 + coach * 0.10 };
 }
 
-export function simulateSeason(overall: number, opponents: number[], random: Random = Math.random) {
-  const pool = [...opponents];
+// All-Time starts from each franchise's strongest historical seasons, a
+// tougher baseline than the Current snapshots. Calibrate each schedule
+// so a 97 OVR roster is favored to win all 17 games across random draws.
+const opponentRatingAdjustment: Record<Era, number> = { current: 1, "all-time": 11 };
+
+export function simulateSeason(overall: number, opponents: readonly number[], era: Era, random: Random = Math.random) {
+  const pool = opponents.map((rating) => rating - opponentRatingAdjustment[era]);
   return Array.from({ length: 17 }, (_, index) => {
     const [opponent] = pool.splice(Math.floor(random() * pool.length), 1);
     const chance = 1 / (1 + Math.exp((opponent - overall) / 4.5));

@@ -51,14 +51,38 @@ test("players who changed teams retain one identity and a franchise-specific ent
 });
 
 test("the season draws 17 distinct opponents without changing the pool and favors a stronger roster", () => {
-  const opponents = Array.from({ length: 32 }, (_, index) => 60 + index);
-  const stronger = simulateSeason(99, opponents, () => 0.6);
-  const weaker = simulateSeason(60, opponents, () => 0.6);
+  const opponents = Array.from({ length: 32 }, (_, index) => 65 + index);
+  const stronger = simulateSeason(99, opponents, "current", () => 0.6);
+  const weaker = simulateSeason(60, opponents, "current", () => 0.6);
   assert.equal(stronger.length, 17);
   assert.equal(new Set(stronger.map((game) => game.opponent)).size, 17);
   assert.equal(opponents.length, 32);
   assert.deepEqual(stronger.map((game) => game.opponent), weaker.map((game) => game.opponent));
   assert.ok(stronger.every((game, i) => game.chance > weaker[i].chance));
+});
+
+test("97 OVR is favored to go undefeated across random schedules in either era", () => {
+  for (const era of ["current", "all-time"] as const) {
+    const { opponents } = pool(era);
+    let state = 1;
+    const random = () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 2 ** 32;
+    };
+    const perfectSeasonChance = (overall: number) => {
+      let total = 0;
+      const schedules = 1000;
+      for (let i = 0; i < schedules; i++) {
+        const games = simulateSeason(overall, opponents, era, random);
+        total += games.reduce((chance, game) => chance * game.chance, 1);
+      }
+      return total / schedules;
+    };
+    const elite = perfectSeasonChance(97);
+    assert.ok(elite > 0.50 && elite < 0.70, `${era}: ${elite}`);
+    assert.ok(perfectSeasonChance(92) < 0.25);
+    assert.ok(perfectSeasonChance(99) > elite);
+  }
 });
 
 test("team grade uses the assigned roster slots and boosts a stronger defense", () => {
