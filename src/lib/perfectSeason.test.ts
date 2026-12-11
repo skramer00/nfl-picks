@@ -19,12 +19,13 @@ test("both era catalogs cover all franchises with legal ratings and enough choic
       const lineup = formats[format].slots;
       assert.equal(lineup.length, format === "core" ? 7 : 23);
       const picks: Picks = {};
-      // Repeatedly select the same franchise when possible, including a one-team reroll.
+      // Repeatedly select the same franchise when possible and check format-specific rerolls.
       for (let index = 0; index < lineup.length; index++) {
         const team = spinTeam(catalog, format, picks, undefined, () => 0);
         assert.ok(team);
         const reroll = spinTeam(catalog, format, picks, team, () => 0);
-        assert.ok(reroll && reroll !== team);
+        if (format === "full") assert.ok(reroll && reroll !== team);
+        else assert.equal(reroll, null);
         const options = lineup.filter((slot) => !picks[slot.id]);
         const used = new Set(Object.values(picks).map((card) => card.id));
         const [card] = availableCards(catalog, team, options, used);
@@ -71,4 +72,46 @@ test("team grade uses the assigned roster slots and boosts a stronger defense", 
     picks[defensiveSlot.id].rating = 95;
     assert.ok(teamRating(format, picks)!.overall > 83);
   }
+});
+
+test("historical benchmarks cover each roster position and the top tight ends stay distinct by franchise", () => {
+  const catalog = pool("all-time");
+  const benchmarks = JSON.parse(readFileSync(
+    new URL("../../scripts/perfect-season-rating-benchmarks.json", import.meta.url), "utf8",
+  )) as {
+    playerPeaks: [string, string, number, string, number][];
+    coachPeaks: [string, string, number, number][];
+    defensePeaks: [string, number, number][];
+  };
+  for (const [name, team, season, position, grade] of benchmarks.playerPeaks) {
+    assert.ok(catalog.cards[team].some(([, n, p, y, r]) => n === name && p === position && y === season && r === grade),
+      `${name} ${team} ${season}`);
+  }
+  for (const [name, team, season, grade] of benchmarks.coachPeaks) {
+    assert.ok(catalog.cards[team].some(([, n, p, y, r]) => n === name && p === "HC" && y === season && r === grade));
+  }
+  for (const [team, season, grade] of benchmarks.defensePeaks) {
+    assert.ok(catalog.cards[team].some(([, , p, y, r]) => p === "DEF" && y === season && r >= grade));
+  }
+  const chiefs = catalog.cards.KC.find(([, name]) => name === "Tony Gonzalez");
+  const falcons = catalog.cards.ATL.find(([, name]) => name === "Tony Gonzalez");
+  assert.ok(chiefs && falcons);
+  assert.equal(chiefs[0], falcons[0]);
+  assert.equal(chiefs[4], 99);
+  assert.equal(falcons[4], 96);
+  const topTightEnds = Object.values(catalog.cards).flat().filter(([, , position, , grade]) =>
+    position === "TE" && grade >= chiefs[4],
+  );
+  assert.ok(new Set(topTightEnds.map(([id]) => id)).size <= 3);
+});
+
+test("recent All-Pro blockers outperform inexperienced blockers on the current scale", () => {
+  const catalog = pool("current");
+  const grade = (team: string, player: string) => {
+    const card = catalog.cards[team].find(([, name]) => name === player);
+    assert.ok(card, player);
+    return card[4];
+  };
+  assert.ok(grade("DET", "Penei Sewell") > grade("CLE", "Spencer Fano"));
+  assert.ok(grade("KC", "Creed Humphrey") > grade("TB", "Graham Barton"));
 });

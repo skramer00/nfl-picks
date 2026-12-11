@@ -23,9 +23,10 @@ function slots(position: SlotPosition, unit: Unit, weight: number, count = 1): S
   }));
 }
 
-export const formats: Record<Format, { label: string; slots: Slot[] }> = {
+export const formats: Record<Format, { label: string; slots: Slot[]; canReroll: boolean }> = {
   core: {
     label: "Core Seven",
+    canReroll: false,
     slots: [
       ...slots("QB", "Offense", 38), ...slots("RB", "Offense", 15),
       ...slots("WR", "Offense", 28), ...slots("TE", "Offense", 19),
@@ -34,6 +35,7 @@ export const formats: Record<Format, { label: string; slots: Slot[] }> = {
   },
   full: {
     label: "Full Team",
+    canReroll: true,
     slots: [
       ...slots("QB", "Offense", 28), ...slots("RB", "Offense", 9),
       ...slots("WR", "Offense", 8, 3), ...slots("TE", "Offense", 7),
@@ -72,6 +74,7 @@ export function availableCards(catalog: Catalog, team: string, openSlots: Slot[]
 }
 
 export function spinTeam(catalog: Catalog, format: Format, picks: Picks, exclude?: string, random: Random = Math.random) {
+  if (exclude && !formats[format].canReroll) return null;
   const openSlots = formats[format].slots.filter((slot) => !picks[slot.id]);
   const used = new Set(Object.values(picks).map((card) => card.id));
   if (!openSlots.length) return null;

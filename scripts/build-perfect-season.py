@@ -19,7 +19,9 @@ import math
 import re
 import statistics
 import unicodedata
+from bisect import bisect_left
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,27 +59,23 @@ EARLY_COACHES = {
     "SF": [("Buck Shaw", 1948, 92)],
     "WSH": [("Ray Flaherty", 1942, 95)],
 }
-# Initial editorial adjustments for notable players whom the oldest stats
-# feeds do not score well. These apply only to the specified franchise.
-PEAKS = {
-    ("Sammy Baugh", "WSH"): (1945, 99), ("Don Hutson", "GB"): (1942, 99),
-    ("Otto Graham", "CLE"): (1953, 99), ("Jim Brown", "CLE"): (1963, 99),
-    ("Johnny Unitas", "IND"): (1959, 99), ("John Unitas", "IND"): (1959, 99),
-    ("Gale Sayers", "CHI"): (1966, 98), ("Dick Butkus", "CHI"): (1970, 99),
-    ("Deacon Jones", "LAR"): (1967, 99), ("Merlin Olsen", "LAR"): (1966, 98),
-    ("Ray Nitschke", "GB"): (1966, 97), ("Bart Starr", "GB"): (1966, 96),
-    ("Fran Tarkenton", "MIN"): (1975, 97), ("Fran Tarkenton", "NYG"): (1967, 92),
-    ("Joe Greene", "PIT"): (1974, 99), ("Walter Payton", "CHI"): (1977, 99),
-    ("Joe Montana", "SF"): (1989, 99), ("Joe Montana", "KC"): (1993, 91),
-    ("Jerry Rice", "SF"): (1995, 99), ("Jerry Rice", "LV"): (2002, 91),
-    ("Lawrence Taylor", "NYG"): (1986, 99), ("Reggie White", "PHI"): (1987, 99),
-    ("Reggie White", "GB"): (1998, 97), ("Anthony Munoz", "CIN"): (1988, 99),
-    ("Barry Sanders", "DET"): (1997, 99), ("Emmitt Smith", "DAL"): (1995, 99),
-    ("Peyton Manning", "IND"): (2004, 99), ("Peyton Manning", "DEN"): (2013, 99),
-    ("Tom Brady", "NE"): (2007, 99), ("Tom Brady", "TB"): (2021, 97),
-    ("LaDainian Tomlinson", "LAC"): (2006, 99), ("Aaron Donald", "LAR"): (2018, 99),
-    ("Ray Lewis", "BAL"): (2000, 99), ("Ed Reed", "BAL"): (2004, 99),
-}
+BENCHMARKS = json.loads((ROOT / "scripts/perfect-season-rating-benchmarks.json").read_text())
+PRODUCTION_SCALE = {"QB": 17.5, "RB": 16, "WR": 14, "TE": 13, "T": 14, "G": 14, "C": 14,
+                    "EDGE": 10, "DT": 8, "LB": 10, "CB": 9, "S": 9}
+
+
+@dataclass(frozen=True)
+class PlayerSeason:
+    key: str
+    name: str
+    team: str
+    position: str
+    production: float
+    career_bonus: float
+    pedigree_bonus: float
+    participation: float
+    historical: bool
+    current: bool
 
 
 def rows(path):
@@ -143,17 +141,61 @@ def position_value(position_name, stats, snap_share, games):
         return amount(stats, key) / games
 
     if position_name == "QB":
-        return 0.05 * stat("passing_yards") + 2.75 * stat("passing_tds") - 2.5 * stat("passing_interceptions") + 0.11 * stat("passing_epa") + 0.07 * stat("rushing_yards")
+        return (0.048 * stat("passing_yards") + 3.2 * stat("passing_tds") - 2.8 * stat("passing_interceptions")
+                + 0.29 * stat("passing_epa") + 0.09 * stat("rushing_yards") + 3.8 * stat("rushing_tds")
+                - 0.8 * stat("sacks_suffered"))
     if position_name == "RB":
         return 0.15 * stat("rushing_yards") + 0.10 * stat("receiving_yards") + 4 * (stat("rushing_tds") + stat("receiving_tds")) + 1.6 * snap_share
     if position_name in {"WR", "TE"}:
         yards_weight = 0.18 if position_name == "TE" else 0.14
         return yards_weight * stat("receiving_yards") + 5 * stat("receiving_tds") + 1.8 * snap_share
-    if position_name in DEFENSIVE:
-        return (8 * snap_share + 0.6 * stat("def_tackles_solo") + 4 * stat("def_sacks")
-                + 5 * stat("def_interceptions") + 1.7 * stat("def_pass_defended")
-                + 2 * stat("def_fumbles_forced") + 1.5 * stat("def_tackles_for_loss"))
+    if position_name in {"EDGE", "DT"}:
+        return (4.5 * snap_share + 6 * stat("def_sacks") + 2.5 * stat("def_qb_hits")
+                + 2 * stat("def_tackles_for_loss") + 2.5 * stat("def_fumbles_forced"))
+    if position_name == "LB":
+        return (5.5 * snap_share + 0.75 * stat("def_tackles_solo") + 2.5 * stat("def_tackles_for_loss")
+                + 4 * stat("def_sacks") + 5 * stat("def_interceptions") + 3 * stat("def_pass_defended"))
+    if position_name in {"CB", "S"}:
+        tackle_weight = 0.3 if position_name == "S" else 0.12
+        return (6 * snap_share + tackle_weight * stat("def_tackles_solo") + 7 * stat("def_interceptions")
+                + 5 * stat("def_pass_defended") + 2 * stat("def_fumbles_forced"))
     return 14 * snap_share
+
+
+def player_grade(entry, peers, year, all_pro):
+    if year < 1999 or (year < 2012 and entry.position not in {"QB", "RB", "WR", "TE"}):
+        return min(96, 64 + entry.career_bonus + entry.pedigree_bonus)
+    value = max(0, entry.production)
+    scale = PRODUCTION_SCALE[entry.position]
+    # Compare each performance to its position that season. Preserve the size
+    # of the production gap and earn the rank boost through real participation.
+    percentile = bisect_left(peers, value) / len(peers) if peers else 0
+    season_bonus = 5 * percentile ** 2 * min(1, entry.participation / 0.55)
+    quality = 60 + 36 * (1 - math.exp(-value / scale)) + season_bonus
+    earned = quality + entry.career_bonus * 0.26 + entry.pedigree_bonus
+    if entry.historical and entry.participation >= 0.45:
+        earned = max(earned, all_pro.get((year, norm(entry.name)), 0))
+    return min(97, earned)
+
+
+def current_player_grade(entry, grade, history, year, all_pro):
+    participation = entry.participation
+    if entry.position in {"T", "G", "C"}:
+        # Snap share alone cannot distinguish an outstanding blocker from
+        # an average full-time starter. Recent All-Pro recognition adds
+        # quality evidence, fading if the player is no longer contributing.
+        prior_honor = max(all_pro.get((year - 1, norm(entry.name)), 0),
+                          all_pro.get((year - 2, norm(entry.name)), 0) - 1)
+        grade += min(1, participation / 0.7) * max(0, prior_honor - 87) * 0.75
+    recent = [(saved_grade, 0.58 ** (year - previous_year - 1))
+              for previous_year, saved_grade in history if 1 <= year - previous_year <= 3]
+    if not recent:
+        return rating(grade)
+    prior = sum(value * weight for value, weight in recent) / sum(weight for _, weight in recent)
+    gap = year - history[-1][0] - 1
+    prior = 76 + (prior - 76) * (0.82 ** gap)
+    evidence = min(0.84, max(0.20, participation * 0.82))
+    return rating(grade * evidence + prior * (1 - evidence))
 
 
 def game_inputs(input_dir, season, week, model):
@@ -161,6 +203,7 @@ def game_inputs(input_dir, season, week, model):
     coach_games = defaultdict(list)
     current_coaches = {}
     historical_league = defaultdict(list)
+    opposition = defaultdict(list)
     for row in rows(input_dir / "fte-games.csv"):
         year = int(row["season"])
         if year >= 1999 or row["playoff"] != "0":
@@ -173,6 +216,8 @@ def game_inputs(input_dir, season, week, model):
             historical_league[year].append(allowed)
             if team in TEAMS:
                 team_games[year, team].append((scored, allowed))
+                rival = ALIASES.get(row["team" + other], row["team" + other])
+                opposition[year, team].append(rival)
 
     for row in rows(input_dir / "historical-coach-results.csv"):
         year = int(row["Season"])
@@ -181,7 +226,7 @@ def game_inputs(input_dir, season, week, model):
         team = franchise(row["Tm"], max(1999, year))
         if team is None:
             continue
-        wins, losses, ties, games = (amount(row, field) for field in ("Win", "Loss", "Tie", "Total"))
+        wins, ties, games = (amount(row, field) for field in ("Win", "Tie", "Total"))
         name = row["Coach"].strip()
         if name and games:
             coach_games[year, team, name].append((wins + ties * 0.5, games, amount(row, "PF") - amount(row, "PA")))
@@ -201,23 +246,48 @@ def game_inputs(input_dir, season, week, model):
                 continue
             scored, allowed = amount(row, side + "_score"), amount(row, other + "_score")
             team_games[year, team].append((scored, allowed))
+            opposition[year, team].append(franchise(row[other + "_team"], year))
             historical_league[year].append(allowed)
             if name:
                 coach_games[year, team, name].append((1 if scored > allowed else 0.5 if scored == allowed else 0, 1, scored - allowed))
 
-    defenses = {}
+    scoring_by_team = {key: statistics.mean(scored for scored, _ in results) for key, results in team_games.items()}
+    averages = {year: statistics.mean(points) for year, points in historical_league.items()}
+    adjusted_defense = defaultdict(dict)
     for (year, team), results in team_games.items():
         if len(results) < 5:
             continue
-        average = statistics.mean(historical_league[year])
-        spread = max(2.8, statistics.pstdev(statistics.mean(y for _, y in results) for (yr, _), results in team_games.items() if yr == year))
-        delta = average - statistics.mean(allowed for _, allowed in results)
-        defenses[year, team] = rating(81 + 7 * (delta / spread) * len(results) / (len(results) + (4 if year == season else 1)))
+        expected = statistics.mean(scoring_by_team.get((year, rival), averages[year])
+                                   for rival in opposition[year, team])
+        expected = (expected + averages[year]) / 2
+        adjusted_defense[year][team] = expected - statistics.mean(allowed for _, allowed in results)
+
+    defenses = {}
+    for year, units in adjusted_defense.items():
+        spread = max(2.8, statistics.pstdev(units.values()))
+        for team, delta in units.items():
+            games = len(team_games[year, team])
+            evidence = games / (games + (6 if year == season else 1))
+            # Short schedules are noisier and should not set the top of the scale.
+            evidence *= min(1, games / 12) if year != season else 1
+            defenses[year, team] = min(97, rating(80 + 7.2 * delta / spread * evidence))
+    for team, year, grade in BENCHMARKS["defensePeaks"]:
+        assert (year, team) in defenses, (team, year)
+        defenses[year, team] = max(defenses[year, team], grade)
 
     coaches = {}
-    for (year, team, name), stats in coach_games.items():
+    franchise_history = defaultdict(list)
+    for (year, team, name), stats in sorted(coach_games.items()):
         wins, games, margin = map(sum, zip(*stats))
-        coaches[year, team, name] = rating(79 + 38 * (wins - games / 2) / (games + 5) + 1.10 * margin / (games + 5))
+        history = franchise_history[team, norm(name)]
+        nearby = [(w, g, m) for previous, w, g, m in history if year - previous <= 4]
+        career_wins = sum(w for w, _, _ in nearby) + wins
+        career_games = sum(g for _, g, _ in nearby) + games
+        career_margin = sum(m for _, _, m in nearby) + margin
+        season_form = (25 * (wins - games / 2) + 0.8 * margin) / (games + 8)
+        sustained = (35 * (career_wins - career_games / 2) + 0.8 * career_margin) / (career_games + 12)
+        coaches[year, team, name] = min(97, rating(79 + 0.55 * season_form + 0.45 * sustained))
+        history.append((year, wins, games, margin))
     coaches.update({(year, team, name): score for team, cards in EARLY_COACHES.items() for name, year, score in cards})
     opponents = []
     for team, preseason in sorted(model.items()):
@@ -284,6 +354,9 @@ def build(input_dir, season, week):
     current = defaultdict(list)
     all_time = {}
     grades = defaultdict(list)
+    all_pro = {(int(year), norm(name)): grade for year, selections in BENCHMARKS["allPro"].items()
+               for tier, grade in (("first", 94), ("second", 91)) for name in selections[tier]}
+    peak_years = {}
     for year, group in roster.items():
         stats = {}
         if year >= 1999:
@@ -305,7 +378,7 @@ def build(input_dir, season, week):
                     if snap_position:
                         info[1][snap_position] += snaps
 
-        rated = {}
+        entries = {}
         for row in group:
             team = franchise(row["team"], year)
             if not team or not row["full_name"]:
@@ -324,57 +397,72 @@ def build(input_dir, season, week):
             snaps, roles = usage.get((key, team), (0, Counter()))
             games = max(1, len(team_games.get((year, team), ())))
             snap_share = min(1, snaps / games)
+            active = row["status"] == "ACT"
+            played = snaps > 0 or amount(player_stats, "games") > 0
+            if active or played:
+                peak_years[norm(row["full_name"]), team, year] = key
             role = position(row, roles.most_common(1)[0][0] if roles else None, player_stats)
             if not role:
                 continue
-            active = row["status"] == "ACT"
-            played = snaps > 0 or amount(player_stats, "games") > 0
             if not on_current_roster and not played and not (active and (year < 2012 or not row["pfr_id"])):
                 continue
 
             honors = draft_info.get(key, {})
             years = len(stints[key, team])
-            career = min(18, 1.2 * amount(honors, "allpro") + 0.65 * amount(honors, "probowls") + 0.095 * amount(honors, "car_av") + (3 if honors.get("hof") == "TRUE" else 0))
+            accolades = (1.7 * amount(honors, "allpro") + 0.70 * amount(honors, "probowls")
+                         + 0.12 * amount(honors, "car_av") + (4 if honors.get("hof") == "TRUE" else 0))
             tenure = math.sqrt(min(years, 8) / 8)
             birth_year = int(row["birth_date"][:4]) if row["birth_date"][:4].isdigit() else year - 27
-            age_factor = max(0.30, 1 - abs(year - birth_year - 28) * 0.065)
+            age_factor = max(0.45, 1 - abs(year - birth_year - 28) * 0.051)
+            career_bonus = 1.4 * math.sqrt(years) + min(28, accolades) * tenure * age_factor
             pedigree = amount(honors, "pick") or amount(row, "draft_number")
-            prospect = max(0, 4.5 - math.log2(pedigree + 1) * 0.48) if pedigree else 0
+            prospect = (max(0, 3 - math.log2(pedigree + 1) * 0.43)
+                        if pedigree and year <= birth_year + 25 else 0)
             production = position_value(role, player_stats, snap_share, games)
-            # Multi-season honors are a modest prior for modern players and a
-            # larger input when game participation is unavailable historically.
-            if year < 1999 or (year < 2012 and role not in {"QB", "RB", "WR", "TE"}):
-                base = 66 + 1.45 * math.sqrt(max(0, years)) + 1.32 * career * tenure * age_factor + prospect
-            else:
-                scale = {"QB": 21, "RB": 17, "WR": 15, "TE": 14, "T": 14, "G": 14, "C": 14}.get(role, 11)
-                base = 63 + 34 * (1 - math.exp(-max(0, production) / scale)) + 0.44 * career * tenure * age_factor + prospect
-            previous = grades[key, role][-2:]
-            if on_current_roster and previous:
-                recent = sum(previous) / len(previous)
-                evidence = min(0.82, max(0.20, snap_share * 0.95, amount(player_stats, "games") / games * 0.68))
-                base = base * evidence + recent * (1 - evidence)
-            if on_current_roster:
-                current[team].append((key, row["full_name"], role, year, rating(base)))
-            if played or (active and (year < 2012 or not row["pfr_id"])):
-                name = row["full_name"]
-                override = PEAKS.get((name, team))
-                if override and override[0] == year:
-                    base = override[1]
-                card = (key, name, role, year, rating(base))
-                existing = all_time.get((key, team))
+            participation = min(1, max(snap_share, amount(player_stats, "games") / games))
+            historical = played or (active and (year < 2012 or not row["pfr_id"]))
+            entry_key = key, team
+            candidate = PlayerSeason(key, row["full_name"], team, role, production, career_bonus,
+                                     prospect, participation, historical, on_current_roster)
+            existing = entries.get(entry_key)
+            if not existing or on_current_roster or (not existing.current and production > existing.production):
+                entries[entry_key] = candidate
+
+        by_position = defaultdict(list)
+        for entry in entries.values():
+            if entry.historical and entry.production > 0 and entry.participation >= 0.30:
+                by_position[entry.position].append(entry.production)
+        for sample in by_position.values():
+            sample.sort()
+        rated = {}
+        for entry_key, entry in entries.items():
+            grade = player_grade(entry, by_position[entry.position], year, all_pro)
+            history_key = entry.key, entry.position
+            if entry.current:
+                current_grade = current_player_grade(entry, grade, grades[history_key], year, all_pro)
+                current[entry.team].append((entry.key, entry.name, entry.position, year, current_grade))
+            if entry.historical:
+                card = (entry.key, entry.name, entry.position, year, rating(grade))
+                existing = all_time.get(entry_key)
                 if existing is None or (card[4], year) > (existing[4], existing[3]):
-                    all_time[key, team] = card
-                previous_in_year = rated.get((key, role), 0)
-                rated[key, role] = max(previous_in_year, base)
-        for key_role, grade in rated.items():
-            grades[key_role].append(grade)
+                    all_time[entry_key] = card
+                # Active-only records without stats should not erase a recent
+                # observed season when grading Current mode.
+                if entry.participation > 0:
+                    rated[history_key] = max(rated.get(history_key, 0), grade)
+        for history_key, grade in rated.items():
+            grades[history_key].append((year, grade))
+
+    for name, team, year, position_name, grade in BENCHMARKS["playerPeaks"]:
+        roster_name = BENCHMARKS["rosterNames"].get(name, name)
+        key = peak_years.get((norm(roster_name), team, year))
+        assert key is not None and key not in excluded, (name, team, year)
+        # A benchmark can also correct historical two-way position labels.
+        all_time[key, team] = (key, name, position_name, year, grade)
 
     historical = defaultdict(list)
     for (_, team), card in all_time.items():
-        key, name, role, year, grade = card
-        if (name, team) in PEAKS and PEAKS[name, team][1] >= grade and PEAKS[name, team][0] in stints[key, team]:
-            year, grade = PEAKS[name, team]
-        historical[team].append((key, name, role, year, grade))
+        historical[team].append(card)
     peak_coaches = {}
     for (year, team), grade in defenses.items():
         card = (f"def-{team}", f"{TEAMS[team]} Defense", "DEF", year, grade)
@@ -387,14 +475,19 @@ def build(input_dir, season, week):
         best = peak_coaches.get((team, key))
         if best is None or (grade, year) > (best[4], best[3]):
             peak_coaches[team, key] = card
+    for name, team, year, grade in BENCHMARKS["coachPeaks"]:
+        key = f"hc-{norm(name)}"
+        assert (team, key) in peak_coaches and (year, team, name) in coaches, (name, team, year)
+        peak_coaches[team, key] = (key, name, "HC", year, grade)
     for (team, _), card in peak_coaches.items():
         historical[team].append(card)
     for team, (_, name) in current_coaches.items():
         # An incoming coach may have no games for the current franchise yet.
-        recent = sorted((year, grade) for (year, _, coach), grade in coaches.items() if coach == name and year < season)[-3:]
+        recent = sorted((year, grade) for (year, _, coach), grade in coaches.items()
+                        if norm(coach) == norm(name) and 0 < season - year <= 4)[-3:]
         prior = statistics.mean(grade for _, grade in recent) if recent else 79
         grade = coaches.get((season, team, name), prior)
-        current[team].append((f"hc-{norm(name)}", name, "HC", season, rating(0.7 * grade + 0.3 * prior)))
+        current[team].append((f"hc-{norm(name)}", name, "HC", season, rating(0.58 * grade + 0.42 * prior)))
 
     legacy_opponents = []
     for team in sorted(TEAMS):
