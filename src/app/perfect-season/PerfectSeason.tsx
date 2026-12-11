@@ -33,7 +33,7 @@ export default function PerfectSeason() {
   const searchField = useRef<HTMLInputElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const lockButton = useRef<HTMLButtonElement>(null);
-  const lineup = formats[format].slots;
+  const { slots: lineup, canReroll } = formats[format];
   const open = lineup.filter((slot) => !picks[slot.id]);
   const count = lineup.length - open.length;
   const ratings = teamRating(format, picks);
@@ -50,7 +50,7 @@ export default function PerfectSeason() {
     setLoading(true);
     setError("");
     try {
-      const response = await fetch(`/perfect-season/${era}.json`);
+      const response = await fetch(`/perfect-season/${era}.json?ratings=2`);
       if (!response.ok) throw new Error("Unable to load the roster catalog");
       const data: Catalog = await response.json();
       setCatalog(data);
@@ -64,7 +64,7 @@ export default function PerfectSeason() {
   }
 
   function spin(reroll = false) {
-    if (!catalog || (reroll && (!team || rerolled)) || (!reroll && team)) return;
+    if (!catalog || (reroll && (!canReroll || !team || rerolled)) || (!reroll && team)) return;
     const next = spinTeam(catalog, format, picks, reroll ? team ?? undefined : undefined);
     if (!next) return;
     setTeam(next);
@@ -186,15 +186,17 @@ export default function PerfectSeason() {
                   <>
                     <p className="my-3 text-gray-200">Spin a franchise, then draft one option into an open slot.</p>
                     <button type="button" ref={spinButton} className="action-primary" onClick={() => spin()}>Spin franchise</button>
-                    <p className="mt-3 text-gray-300">{rerolled ? "Reroll used" : "1 reroll available"}</p>
+                    {canReroll && <p className="mt-3 text-gray-300">{rerolled ? "Reroll used" : "1 reroll available"}</p>}
                   </>
                 ) : (
                   <>
                     <div className="my-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-700 bg-amber-950/50 p-4">
                       <p className="text-3xl font-bold text-amber-100">{teams[team]}</p>
-                      <button type="button" className="action-secondary" disabled={rerolled} onClick={() => spin(true)}>
-                        {rerolled ? "Reroll used" : "Reroll franchise"}
-                      </button>
+                      {canReroll && (
+                        <button type="button" className="action-secondary" disabled={rerolled} onClick={() => spin(true)}>
+                          {rerolled ? "Reroll used" : "Reroll franchise"}
+                        </button>
+                      )}
                     </div>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <label className="grid gap-1.5 font-semibold">
@@ -272,10 +274,10 @@ export default function PerfectSeason() {
       <details className={`mt-4 ${panel}`}>
         <summary className="cursor-pointer text-lg font-semibold">Rules and ratings</summary>
         <div className="mt-3 space-y-3 leading-relaxed text-gray-200">
-          <p>One pick per spin. A franchise can repeat, and you can use your one reroll to replace the current franchise before locking in a pick. Each player or coach can appear once on your roster.</p>
-          <p>Ratings run from 60 to 99 and are provisional. All-Time uses the best modeled season for each player or coach at each franchise. Team defenses are rated by season. Current uses a fixed {catalog ? `${catalog.season} Week ${catalog.throughWeek}` : "in-season"} roster snapshot.</p>
+          <p>One pick per spin. A franchise can repeat. Full Team gives you one reroll to replace the current franchise before locking in a pick. Each player or coach can appear once on your roster.</p>
+          <p>Ratings run from 60 to 99. Player grades compare production and playing time by position and season, with career honors and selected historical benchmarks. Coaches get credit for sustained results. Team defenses are rated by season relative to their scoring environment. Current uses a fixed {catalog ? `${catalog.season} Week ${catalog.throughWeek}` : "in-season"} roster snapshot.</p>
           <p>Offense contributes 52% of team OVR, defense 38%, and coaching 10%. QB carries the most weight on offense. Team defense supplies 80% of the Core Seven defensive rating. The simulation draws 17 different opponents from a pool of 32 franchise ratings for the selected player pool and uses the OVR difference to calculate each game’s win chance.</p>
-          <p>Sources include <a className="text-amber-300 underline" href="https://github.com/nflverse/nflverse-data">nflverse rosters and stats</a> (CC BY 4.0), <a className="text-amber-300 underline" href="https://github.com/nflverse/nfldata">nflverse game results</a>, <a className="text-amber-300 underline" href="https://github.com/fivethirtyeight/nfl-elo-game">FiveThirtyEight historical scores</a>, and <a className="text-amber-300 underline" href="https://github.com/spatto12/NFLCoaches">NFLCoaches historical records</a>. Pre-1966 coach coverage is selective. The player exclusions used in <a className="text-amber-300 underline" href="/draft-duel">Draft Duel</a> also apply here.</p>
+          <p>Sources include <a className="text-amber-300 underline" href="https://github.com/nflverse/nflverse-data">nflverse rosters and stats</a> (CC BY 4.0), <a className="text-amber-300 underline" href="https://github.com/nflverse/nfldata">nflverse game results</a>, <a className="text-amber-300 underline" href="https://github.com/fivethirtyeight/nfl-elo-game">FiveThirtyEight historical scores</a>, and <a className="text-amber-300 underline" href="https://github.com/spatto12/NFLCoaches">NFLCoaches historical records</a>. Rating benchmarks include the <a className="text-amber-300 underline" href="https://www.nfl.com/100/all-time-team/roster.html">NFL 100 All-Time Team</a> and <a className="text-amber-300 underline" href="https://amp.nfl.com/news/2025-all-pro-team-matthew-stafford-bijan-robinson-jaxon-smith-njigba-highlight-roster">AP All-Pro selections</a>. Pre-1966 coach coverage is selective. The player exclusions used in <a className="text-amber-300 underline" href="/draft-duel">Draft Duel</a> also apply here.</p>
         </div>
       </details>
     </main>
