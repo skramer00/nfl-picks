@@ -174,7 +174,7 @@ export default function PerfectSeason() {
                   </table>
                 ) : (
                   <button type="button" ref={spinButton} className="action-primary" onClick={() => {
-                    setResults(simulateSeason(ratings.overall, catalog.opponents));
+                    setResults(simulateSeason(ratings.overall, catalog.opponents, era));
                     requestAnimationFrame(() => resultHeading.current?.focus());
                   }}>Simulate season</button>
                 )}
@@ -276,7 +276,7 @@ export default function PerfectSeason() {
         <div className="mt-3 space-y-3 leading-relaxed text-gray-200">
           <p>One pick per spin. A franchise can repeat. Full Team gives you one reroll to replace the current franchise before locking in a pick. Each player or coach can appear once on your roster.</p>
           <p>Ratings run from 60 to 99. Player grades compare production and playing time by position and season, with career honors and selected historical benchmarks. Coaches get credit for sustained results. Team defenses are rated by season relative to their scoring environment. Current uses a fixed {catalog ? `${catalog.season} Week ${catalog.throughWeek}` : "in-season"} roster snapshot.</p>
-          <p>Offense contributes 52% of team OVR, defense 38%, and coaching 10%. QB carries the most weight on offense. Team defense supplies 80% of the Core Seven defensive rating. The simulation draws 17 different opponents from a pool of 32 franchise ratings for the selected player pool and uses the OVR difference to calculate each game’s win chance.</p>
+          <p>Offense contributes 52% of team OVR, defense 38%, and coaching 10%. QB carries the most weight on offense. Team defense supplies 80% of the Core Seven defensive rating. The simulation draws 17 different opponents from a pool of 32 franchise ratings for the selected player pool and uses the OVR difference to calculate each game’s win chance. Opponent ratings are calibrated by era so a 97 OVR roster is favored to go 17–0 across random schedules.</p>
           <p>Sources include <a className="text-amber-300 underline" href="https://github.com/nflverse/nflverse-data">nflverse rosters and stats</a> (CC BY 4.0), <a className="text-amber-300 underline" href="https://github.com/nflverse/nfldata">nflverse game results</a>, <a className="text-amber-300 underline" href="https://github.com/fivethirtyeight/nfl-elo-game">FiveThirtyEight historical scores</a>, and <a className="text-amber-300 underline" href="https://github.com/spatto12/NFLCoaches">NFLCoaches historical records</a>. Rating benchmarks include the <a className="text-amber-300 underline" href="https://www.nfl.com/100/all-time-team/roster.html">NFL 100 All-Time Team</a> and <a className="text-amber-300 underline" href="https://amp.nfl.com/news/2025-all-pro-team-matthew-stafford-bijan-robinson-jaxon-smith-njigba-highlight-roster">AP All-Pro selections</a>. Pre-1966 coach coverage is selective. The player exclusions used in <a className="text-amber-300 underline" href="/draft-duel">Draft Duel</a> also apply here.</p>
         </div>
       </details>
