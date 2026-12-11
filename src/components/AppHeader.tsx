@@ -114,7 +114,7 @@ export default function AppHeader() {
       <header className="sticky top-0 z-10 border-b border-gray-800 bg-black/80 backdrop-blur">
         <div className="mx-auto max-w-6xl px-4 py-3 lg:flex lg:items-center lg:justify-between lg:gap-4">
           <div className="flex items-center justify-between lg:shrink-0">
-            <Link href="/" className="text-base font-semibold tracking-tight" onClick={() => setMenuOpen(false)}>
+            <Link href="/" className="whitespace-nowrap text-base font-semibold tracking-tight" onClick={() => setMenuOpen(false)}>
               <span aria-hidden="true" className="mr-1.5">🥨</span>
               Pretzel Quest
             </Link>
@@ -142,25 +142,25 @@ export default function AppHeader() {
 
           <div
             id="site-menu"
-            className={`${menuOpen ? "flex" : "hidden"} mt-3 flex-col gap-3 border-t border-gray-800 pt-3 lg:mt-0 lg:flex lg:flex-row lg:items-center lg:justify-end lg:border-0 lg:pt-0`}
+            className={`${menuOpen ? "flex" : "hidden"} mt-3 flex-col gap-3 border-t border-gray-800 pt-3 lg:mt-0 lg:flex lg:min-w-0 lg:flex-row lg:items-center lg:justify-end lg:border-0 lg:pt-0`}
           >
-            <nav className="flex flex-col gap-1 lg:flex-row lg:flex-wrap lg:items-center" aria-label="Primary">
+            <nav className="flex flex-col gap-1 lg:shrink-0 lg:flex-row lg:flex-nowrap lg:items-center" aria-label="Primary">
               <NavLink href="/week" label="Picks" active={Boolean(activePicksSection)} onSelect={() => setMenuOpen(false)} />
-              <NavLink href="/perfect-season" label="Perfect Season" active={pathname === "/perfect-season"} current={pathname === "/perfect-season"} onSelect={() => setMenuOpen(false)} />
-              <NavLink href="/draft-duel" label="Draft Duel" active={pathname === "/draft-duel"} current={pathname === "/draft-duel"} onSelect={() => setMenuOpen(false)} />
-              <NavLink href="/roster-rescue" label="Roster Rescue" active={pathname === "/roster-rescue"} current={pathname === "/roster-rescue"} onSelect={() => setMenuOpen(false)} />
-              <NavLink href="/two-minute-drill" label="Two-Minute Drill" active={pathname === "/two-minute-drill"} current={pathname === "/two-minute-drill"} onSelect={() => setMenuOpen(false)} />
+              <NavLink href="/perfect-season" label="Undefeated" active={pathname === "/perfect-season"} current={pathname === "/perfect-season"} onSelect={() => setMenuOpen(false)} />
+              <NavLink href="/draft-duel" label="Duel" active={pathname === "/draft-duel"} current={pathname === "/draft-duel"} onSelect={() => setMenuOpen(false)} />
+              <NavLink href="/roster-rescue" label="Rescue" active={pathname === "/roster-rescue"} current={pathname === "/roster-rescue"} onSelect={() => setMenuOpen(false)} />
+              <NavLink href="/two-minute-drill" label="Drill" active={pathname === "/two-minute-drill"} current={pathname === "/two-minute-drill"} onSelect={() => setMenuOpen(false)} />
               <NavLink href="/postseason" label="Postseason" active={pathname === "/postseason"} current={pathname === "/postseason"} onSelect={() => setMenuOpen(false)} />
               <NavLink href="/leaderboard" label="Leaderboard" active={pathname === "/leaderboard"} current={pathname === "/leaderboard"} onSelect={() => setMenuOpen(false)} />
               {isAdmin ? <NavLink href="/admin" label="Admin" active={pathname === "/admin"} current={pathname === "/admin"} onSelect={() => setMenuOpen(false)} /> : null}
             </nav>
 
             {user ? (
-              <div className="flex flex-wrap items-center gap-2 border-t border-gray-800 pt-3 lg:border-0 lg:pt-0">
+              <div className="flex flex-wrap items-center gap-2 border-t border-gray-800 pt-3 lg:min-w-0 lg:flex-nowrap lg:border-0 lg:pt-0">
                 <Link
                   href="/profile"
                   onClick={() => setMenuOpen(false)}
-                  className="mr-auto rounded-lg px-3 py-2 text-sm text-gray-300 hover:bg-gray-800 hover:text-white lg:mr-0"
+                  className="mr-auto rounded-lg px-3 py-2 text-sm text-gray-300 hover:bg-gray-800 hover:text-white lg:mr-0 lg:min-w-0 lg:max-w-32 lg:truncate"
                 >
                   {userLabel}
                 </Link>
@@ -171,7 +171,7 @@ export default function AppHeader() {
                     await supabase.auth.signOut();
                     window.location.assign("/");
                   }}
-                  className="action-secondary"
+                  className="action-secondary shrink-0"
                 >
                   Logout
                 </button>
