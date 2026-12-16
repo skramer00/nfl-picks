@@ -29,7 +29,7 @@ export default function PerfectSeason() {
   const [candidate, setCandidate] = useState<Card | null>(null);
   const [results, setResults] = useState<ReturnType<typeof simulateSeason> | null>(null);
   const [announce, setAnnounce] = useState("");
-  const spinButton = useRef<HTMLButtonElement>(null);
+  const simulateButton = useRef<HTMLButtonElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const lockButton = useRef<HTMLButtonElement>(null);
@@ -53,9 +53,13 @@ export default function PerfectSeason() {
       const response = await fetch(`/perfect-season/${era}.json?ratings=2`);
       if (!response.ok) throw new Error("Unable to load the roster catalog");
       const data: Catalog = await response.json();
+      const firstTeam = spinTeam(data, format, {});
+      if (!firstTeam) throw new Error("No eligible franchises");
       setCatalog(data);
-      setAnnounce(`${formats[format].label} draft started. Spin a franchise to make your first pick.`);
-      requestAnimationFrame(() => spinButton.current?.focus());
+      setTeam(firstTeam);
+      setVisible(pageSize);
+      setAnnounce(`Draft started. ${teams[firstTeam]} selected for pick 1 of ${lineup.length}.`);
+      requestAnimationFrame(() => searchField.current?.focus());
     } catch {
       setError("The roster could not load. Please try again.");
     } finally {
@@ -63,12 +67,12 @@ export default function PerfectSeason() {
     }
   }
 
-  function spin(reroll = false) {
-    if (!catalog || (reroll && (!canReroll || !team || rerolled)) || (!reroll && team)) return;
-    const next = spinTeam(catalog, format, picks, reroll ? team ?? undefined : undefined);
+  function rerollTeam() {
+    if (!catalog || !canReroll || !team || rerolled) return;
+    const next = spinTeam(catalog, format, picks, team);
     if (!next) return;
     setTeam(next);
-    if (reroll) setRerolled(true);
+    setRerolled(true);
     setCandidate(null);
     setPosition("");
     setQuery("");
@@ -78,14 +82,23 @@ export default function PerfectSeason() {
   }
 
   function lockPick() {
-    if (!candidate || !target || !legal.some((card) => card.id === candidate.id && card.year === candidate.year)) return;
-    setPicks({ ...picks, [target.id]: candidate });
+    if (!catalog || !candidate || !target || !legal.some((card) => card.id === candidate.id && card.year === candidate.year)) return;
+    const nextPicks = { ...picks, [target.id]: candidate };
+    const complete = count + 1 === lineup.length;
+    const nextTeam = complete ? null : spinTeam(catalog, format, nextPicks);
+
+    setPicks(nextPicks);
     setCandidate(null);
-    setTeam(null);
+    setTeam(nextTeam);
     setPosition("");
     setQuery("");
-    setAnnounce(`${candidate.name} drafted. ${count + 1} of ${lineup.length} slots filled.`);
-    requestAnimationFrame(() => spinButton.current?.focus());
+    setVisible(pageSize);
+    const drafted = `${candidate.name} drafted. ${count + 1} of ${lineup.length} slots filled.`;
+    setAnnounce(nextTeam ? `${drafted} ${teams[nextTeam]} selected for the next pick.` : drafted);
+    requestAnimationFrame(() => {
+      if (complete) simulateButton.current?.focus();
+      else searchField.current?.focus();
+    });
   }
 
   function reset() {
@@ -173,7 +186,7 @@ export default function PerfectSeason() {
                     ))}</tbody>
                   </table>
                 ) : (
-                  <button type="button" ref={spinButton} className="action-primary" onClick={() => {
+                  <button type="button" ref={simulateButton} className="action-primary" onClick={() => {
                     setResults(simulateSeason(ratings.overall, catalog.opponents, era));
                     requestAnimationFrame(() => resultHeading.current?.focus());
                   }}>Simulate season</button>
@@ -183,17 +196,13 @@ export default function PerfectSeason() {
               <section className={panel} aria-labelledby="pick-title">
                 <h2 id="pick-title" className="text-2xl font-bold">Pick {count + 1} of {lineup.length}</h2>
                 {!team ? (
-                  <>
-                    <p className="my-3 text-gray-200">Spin a franchise, then draft one option into an open slot.</p>
-                    <button type="button" ref={spinButton} className="action-primary" onClick={() => spin()}>Spin franchise</button>
-                    {canReroll && <p className="mt-3 text-gray-300">{rerolled ? "Reroll used" : "1 reroll available"}</p>}
-                  </>
+                  <p role="alert" className="my-3 text-gray-200">No eligible franchises remain. Start over to try another draft.</p>
                 ) : (
                   <>
                     <div className="my-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-700 bg-amber-950/50 p-4">
                       <p className="text-3xl font-bold text-amber-100">{teams[team]}</p>
                       {canReroll && (
-                        <button type="button" className="action-secondary" disabled={rerolled} onClick={() => spin(true)}>
+                        <button type="button" className="action-secondary" disabled={rerolled} onClick={rerollTeam}>
                           {rerolled ? "Reroll used" : "Reroll franchise"}
                         </button>
                       )}
@@ -274,7 +283,7 @@ export default function PerfectSeason() {
       <details className={`mt-4 ${panel}`}>
         <summary className="cursor-pointer text-lg font-semibold">Rules and ratings</summary>
         <div className="mt-3 space-y-3 leading-relaxed text-gray-200">
-          <p>One pick per spin. A franchise can repeat. Full Team gives you one reroll to replace the current franchise before locking in a pick. Each player or coach can appear once on your roster.</p>
+          <p>A franchise spins automatically when you start a draft and after each pick until your roster is full. A franchise can repeat. Full Team gives you one reroll to replace the current franchise before locking in a pick. Each player or coach can appear once on your roster.</p>
           <p>Ratings run from 60 to 99. Player grades compare production and playing time by position and season, with career honors and selected historical benchmarks. Coaches get credit for sustained results. Team defenses are rated by season relative to their scoring environment. Current uses a fixed {catalog ? `${catalog.season} Week ${catalog.throughWeek}` : "in-season"} roster snapshot.</p>
           <p>Offense contributes 52% of team OVR, defense 38%, and coaching 10%. QB carries the most weight on offense. Team defense supplies 80% of the Core Seven defensive rating. The simulation draws 17 different opponents from a pool of 32 franchise ratings for the selected player pool and uses the OVR difference to calculate each game’s win chance. Opponent ratings are calibrated by era so a 97 OVR roster is favored to go 17–0 across random schedules.</p>
           <p>Sources include <a className="text-amber-300 underline" href="https://github.com/nflverse/nflverse-data">nflverse rosters and stats</a> (CC BY 4.0), <a className="text-amber-300 underline" href="https://github.com/nflverse/nfldata">nflverse game results</a>, <a className="text-amber-300 underline" href="https://github.com/fivethirtyeight/nfl-elo-game">FiveThirtyEight historical scores</a>, and <a className="text-amber-300 underline" href="https://github.com/spatto12/NFLCoaches">NFLCoaches historical records</a>. Rating benchmarks include the <a className="text-amber-300 underline" href="https://www.nfl.com/100/all-time-team/roster.html">NFL 100 All-Time Team</a> and <a className="text-amber-300 underline" href="https://amp.nfl.com/news/2025-all-pro-team-matthew-stafford-bijan-robinson-jaxon-smith-njigba-highlight-roster">AP All-Pro selections</a>. Pre-1966 coach coverage is selective. The player exclusions used in <a className="text-amber-300 underline" href="/draft-duel">Draft Duel</a> also apply here.</p>
