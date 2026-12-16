@@ -47,19 +47,43 @@ export const formats: Record<Format, { label: string; slots: Slot[]; canReroll: 
   },
 };
 
-export type Card = { id: string; name: string; team: string; position: Position; year: number; rating: number };
+export type Card = { id: string; name: string; team: string; position: Position; year: number; rating: number; peakTeam?: string };
+type CatalogCard = [id: string, name: string, position: Position, year: number, rating: number, peakTeam?: string];
 export type Catalog = {
   season: number;
   throughWeek: number;
-  cards: Record<string, [id: string, name: string, position: Position, year: number, rating: number][]>;
+  cards: Record<string, CatalogCard[]>;
   opponents: number[];
 };
 export type Picks = Record<string, Card>;
 type Random = () => number;
 
+export function withCareerPeaks(catalog: Catalog): Catalog {
+  const peaks = new Map<string, { team: string; year: number; rating: number }>();
+  for (const team of Object.keys(catalog.cards).sort()) {
+    for (const [id, , position, year, rating, peakTeam] of catalog.cards[team]) {
+      if (position === "DEF" || position === "HC") continue;
+      const best = peaks.get(id);
+      if (!best || rating > best.rating || (rating === best.rating && year > best.year)) {
+        peaks.set(id, { team: peakTeam ?? team, year, rating });
+      }
+    }
+  }
+
+  const cards: Catalog["cards"] = {};
+  for (const [team, franchiseCards] of Object.entries(catalog.cards)) {
+    cards[team] = franchiseCards.map((card): CatalogCard => {
+      const [id, name, position] = card;
+      const peak = peaks.get(id);
+      return peak ? [id, name, position, peak.year, peak.rating, peak.team] : card;
+    }).sort((a, b) => b[4] - a[4] || a[1].localeCompare(b[1]) || b[3] - a[3]);
+  }
+  return { ...catalog, cards };
+}
+
 export function cardsForTeam(catalog: Catalog, team: string): Card[] {
-  return (catalog.cards[team] ?? []).map(([id, name, position, year, rating]) => ({
-    id, name, team, position, year, rating,
+  return (catalog.cards[team] ?? []).map(([id, name, position, year, rating, peakTeam]) => ({
+    id, name, team, position, year, rating, peakTeam,
   }));
 }
 

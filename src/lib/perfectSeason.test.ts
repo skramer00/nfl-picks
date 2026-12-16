@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { availableCards, canFill, formats, simulateSeason, spinTeam, teamRating, teams, type Catalog, type Era, type Format, type Picks } from "./perfectSeason";
+import { availableCards, canFill, cardsForTeam, formats, simulateSeason, spinTeam, teamRating, teams, withCareerPeaks, type Catalog, type Era, type Format, type Picks } from "./perfectSeason";
 
 function pool(era: Era): Catalog {
   return JSON.parse(readFileSync(new URL(`../../public/perfect-season/${era}.json`, import.meta.url), "utf8"));
@@ -48,6 +48,38 @@ test("players who changed teams retain one identity and a franchise-specific ent
   assert.ok(sanFrancisco && raiders);
   assert.equal(sanFrancisco[0], raiders[0]);
   assert.ok(sanFrancisco[4] > raiders[4]);
+});
+
+test("All-Time players use their career peak with every eligible franchise", () => {
+  const rawCatalog = pool("all-time");
+  const catalog = withCareerPeaks(rawCatalog);
+  const [rb] = formats.core.slots.filter((slot) => slot.position === "RB");
+  const jets = availableCards(catalog, "NYJ", [rb], new Set());
+  const lt = jets.find((card) => card.name === "LaDainian Tomlinson");
+  assert.ok(lt);
+  assert.equal(lt.rating, 99);
+  assert.equal(lt.year, 2006);
+  assert.equal(lt.team, "NYJ");
+  assert.equal(lt.peakTeam, "LAC");
+  assert.equal(jets[0], lt);
+
+  const chargers = availableCards(catalog, "LAC", [rb], new Set([lt.id]));
+  assert.ok(!chargers.some((card) => card.id === lt.id));
+
+  const atlanta = cardsForTeam(catalog, "ATL");
+  const gonzalez = atlanta.find((card) => card.name === "Tony Gonzalez");
+  assert.ok(gonzalez);
+  assert.equal(gonzalez.rating, 99);
+  assert.equal(gonzalez.peakTeam, "KC");
+
+  for (const [team, franchiseCards] of Object.entries(rawCatalog.cards)) {
+    const sourceCards = new Map(franchiseCards.map((card) => [`${card[0]}:${card[3]}`, card]));
+    for (const card of catalog.cards[team]) {
+      if (card[2] === "HC" || card[2] === "DEF") {
+        assert.deepEqual(card, sourceCards.get(`${card[0]}:${card[3]}`));
+      }
+    }
+  }
 });
 
 test("the season draws 17 distinct opponents without changing the pool and favors a stronger roster", () => {
